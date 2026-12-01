@@ -1,0 +1,88 @@
+# Fills the Go cache on the default branch, so pull requests start warm.
+#
+# A pull request can read the caches saved on its own branch and on the
+# default branch, never another pull request's. go.yml only runs on pull
+# requests, so without this every new pull request downloads every module
+# and compiles every tool and test from nothing.
+#
+# This saves the cache go.yml restores: setup-go names it after the Go
+# version and a hash of go.sum, so the input below must match go.yml's. A
+# cache can't be replaced once saved, so a run only adds something when that
+# name is new: when go.mod (Go's version) or go.sum changes. The caller runs
+# it then, and by hand when GitHub has dropped the cache (after 7 days with
+# no pull request reading it).
+#
+# It checks nothing: a failure here only means pull requests start cold.
+
+name: go-cache
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Folder containing go.mod
+        type: string
+        default: api
+      tools-modfile:
+        description: >-
+          go.mod of a separate tools module, relative to working-directory
+          (for example tools/go.mod). Empty means the tools are in the
+          module's own go.mod.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      TOOL: go tool${{ inputs.tools-modfile != '' && format(' -modfile={0}', inputs.tools-modfile) || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Must match go.yml's setup-go step, or the cache saved here has a
+      # name go.yml never asks for.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ inputs.working-directory }}/go.mod
+          cache-dependency-path: ${{ inputs.working-directory }}/**/go.sum
+
+      # The modules `go mod tidy -diff` reads, which are more than a build
+      # needs. Whether it's tidy is go.yml's to say.
+      - name: Download modules
+        env:
+          TOOLS_MODFILE: ${{ inputs.tools-modfile }}
+        run: |
+          go mod download
+          go mod tidy -diff > /dev/null || true
+          if [ -n "$TOOLS_MODFILE" ]; then
+            (cd "$(dirname "$TOOLS_MODFILE")" && go mod download)
+          fi
+
+      # `go tool` keeps each tool it builds in the build cache. Building
+      # golangci-lint and sqlc is most of what go.yml's lint and sqlc steps
+      # spend on a cold start.
+      - name: Build the tools
+        run: |
+          $TOOL goimports -l . > /dev/null
+          $TOOL golangci-lint version
+          $TOOL govulncheck -version
+          if [ -f sqlc.yaml ]; then
+            $TOOL sqlc version
+          fi
+
+      # Compiles every package and test binary as go.yml's tests do (with
+      # the race detector), and runs none of them: -exec stands /bin/true in
+      # for each test binary.
+      - name: Build the code and tests
+        run: |
+          go build ./...
+          go test -race -count=1 -exec /bin/true ./...
