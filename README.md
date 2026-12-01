@@ -13,6 +13,7 @@ This repo is public because a private repo's workflows can only be called by rep
 | [`pr-title.yml`](.github/workflows/pr-title.yml) | The PR title follows Conventional Commits. Skipped for Dependabot | None |
 | [`gitleaks.yml`](.github/workflows/gitleaks.yml) | No secrets anywhere in the git history | None |
 | [`go.yml`](.github/workflows/go.yml) | Formatting (`goimports`), `go.mod` and `go.sum` are tidy (`go mod tidy -diff`, and in the tools module's folder too when there is one), `golangci-lint`, `sqlc diff` (if there's a `sqlc.yaml`), `govulncheck`, and `go test -race -count=1` (never cached) | `working-directory` (default `api`), `tools-modfile` (default empty) |
+| [`go-cache.yml`](.github/workflows/go-cache.yml) | Nothing: it fills the Go cache on the default branch, so `go.yml` on a new pull request starts warm (modules, tools, and race-built test binaries compiled) | `working-directory` (default `api`), `tools-modfile` (default empty) |
 | [`web.yml`](.github/workflows/web.yml) | Prettier, ESLint, TypeScript types, and Vitest | `working-directory` (default `apps/web`) |
 
 They run the same commands as `make lint` and `make test` in the [Makefile template](https://github.com/jakefrenzel/engineering-standards/blob/main/templates/Makefile).
@@ -94,6 +95,34 @@ jobs:
     # with:
     #   working-directory: .         # for a Go-only repo with go.mod at the root
     #   tools-modfile: tools/go.mod  # for a library that keeps its tools separate
+```
+
+### `.github/workflows/go-cache.yml`
+
+A pull request can read caches saved on its own branch and on the default branch, never another pull request's, and `go.yml` only runs on pull requests, so without this each new pull request compiles everything from nothing. The cache is named after Go's version and a hash of `go.sum` and can't be replaced once saved, so this only needs to run when `go.mod` or `go.sum` changes on the default branch, and by hand (**Actions → go-cache → Run workflow**) when GitHub has dropped the cache after 7 days without a pull request reading it. No schedule, so a private repo pays only for those runs. Give it the same `with:` as the `go.yml` caller.
+
+```yaml
+name: go-cache
+
+on:
+  push:
+    branches: [main]
+    paths: ["api/go.mod", "api/go.sum", ".github/workflows/go-cache.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go-cache:
+    uses: atlasopsec/workflows/.github/workflows/go-cache.yml@v2
+    # with:
+    #   working-directory: .         # as in the go.yml caller
+    #   tools-modfile: tools/go.mod
 ```
 
 ### `.github/workflows/web.yml`
