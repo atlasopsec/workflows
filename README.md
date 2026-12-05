@@ -36,7 +36,7 @@ Always call by **major tag** (`@v2`), never `@main`.
 name: pr-title
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 concurrency:
@@ -151,7 +151,7 @@ jobs:
 ### Notes for callers
 
 - **Permissions:** a shared workflow can't have more permissions than its caller grants, so keep the `permissions:` block in each caller.
-- **The PR title caller groups by PR number.** Under `pull_request_target`, `github.ref` is the base branch, so grouping by it would make every open PR share one group and cancel each other's title checks.
+- **The PR title caller uses `pull_request`, not `pull_request_target`.** The check needs no secrets or write access, only a read of the PR's title, which the read-only token can do even on a fork's PR. Since 2026-12-02 GitHub blocks `pull_request_target` on public repos by default ([GitHub's docs](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)), so a caller still on it ends in "Startup failure" without running. It lists `edited` among its types, so a fixed title is checked again, and groups by PR number.
 - **Concurrency goes in the caller only.** Inside a shared workflow, `github.workflow` is the caller's name, so a `concurrency` group there would match the caller's own group and cancel itself.
 - **Path filters:** a workflow skipped by `paths` doesn't report a status. That's fine while branch protection isn't enforced; if a check is ever made required, drop its path filter.
 - **End-to-end tests** (Playwright) depend on each app's setup, so they stay in the project's own workflow for now.
