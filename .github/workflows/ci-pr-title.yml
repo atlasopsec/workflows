@@ -1,14 +1,16 @@
-# This repo's own PR title check. Separate from ci.yml because it needs the
-# pull_request_target trigger, and it calls the shared workflow by local path.
+# This repo's own PR title check. Separate from ci.yml because it also runs
+# when a PR's title is edited, and it calls the shared workflow by local path.
 
 name: pr-title
 
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repos by default (since 2026-12-02), and this check needs no secrets
+# or write access, only a read of the PR's title, which the read-only token
+# can do even on a fork's PR. It runs from the PR's own copy of this file.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
-# Grouped by PR number: under pull_request_target, github.ref is the base
-# branch, so it would put every open PR in one group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true

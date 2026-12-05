@@ -1,8 +1,9 @@
 # Checks that the PR title follows Conventional Commits. The title becomes the
 # squash commit message on main, so it's the one that matters.
 #
-# Call it from a workflow triggered by pull_request_target (see README.md).
-# That trigger is safe here because this workflow never checks out the PR's code.
+# Call it from a workflow triggered by pull_request (see README.md), not
+# pull_request_target: it needs no secrets or write access, only a read of the
+# PR's title, and GitHub blocks pull_request_target on public repos by default.
 
 name: pr-title
 
